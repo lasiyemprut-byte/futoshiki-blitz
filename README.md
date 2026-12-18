@@ -9,9 +9,12 @@ queue-driven propagation — singleton elimination, inequality bounds
 carried through empty cells, hidden singles from incremental
 row/column value counts, and naked pairs — plus dom/wdeg branching
 (conflict-weighted, largest value first). Reads the sole file in
-`MAKEFUN_INPUT_DIR` (fallback `/input`) and writes the matching `.out`
-in `MAKEFUN_OUTPUT_DIR` (fallback `/output`): each puzzle's solved
-grid, N lines of space-separated integers.
+`MAKEFUN_INPUT_DIR` (fallback `/input`) — the `<id>.in` file preferred,
+other regular files accepted under any suffix, decoy
+directories/empty/unparseable files skipped, a UTF-8 BOM and stray
+blank lines tolerated — and writes the matching `.out` in
+`MAKEFUN_OUTPUT_DIR` (fallback `/output`, created if missing): each
+puzzle's solved grid, N lines of space-separated integers.
 
 ## Run it
 

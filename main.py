@@ -3,8 +3,12 @@
 Reads a batch of Futoshiki puzzles (Latin square plus inequality clues,
 unique solution, N in 4..8, up to 32 puzzles) from the sole file in
 MAKEFUN_INPUT_DIR (fallback /input) and writes the solved grids to the
-matching .out file in MAKEFUN_OUTPUT_DIR (fallback /output).  With no
-input file present it reads stdin and writes stdout, for local checks.
+matching .out file in MAKEFUN_OUTPUT_DIR (fallback /output).  The
+``<id>.in`` file is preferred; other regular files are accepted under
+any suffix, decoy directories/empty/unparseable files are skipped, a
+UTF-8 BOM and stray blank lines are tolerated, and a missing output
+directory is created.  With no input file present it reads stdin and
+writes stdout, for local checks.
 
 Method: bitmask domains with queue-driven propagation.
 
@@ -228,8 +232,17 @@ def solve_puzzle(n, givens, ineq):
 
 
 def solve_batch(data):
-    """Solve a whole input file's bytes; return the output text."""
+    """Solve a whole input file's bytes; return the output text.
+
+    Tolerates a UTF-8 byte-order mark and arbitrary whitespace (blank
+    lines, CRLF, no trailing newline) via split(); empty input yields
+    empty output instead of crashing.
+    """
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
     nums = list(map(int, data.split()))
+    if not nums:
+        return ""
     pos = 0
     t = nums[pos]
     pos += 1
@@ -248,27 +261,57 @@ def solve_batch(data):
         grid = solve_puzzle(n, givens, ineq)
         for r in range(n):
             out.append(" ".join(map(str, grid[r * n:(r + 1) * n])))
-    return "\n".join(out) + "\n"
+    return "\n".join(out) + "\n" if out else ""
+
+
+def _input_candidates(in_dir):
+    """Regular files in in_dir, likeliest batch first.
+
+    The graded layout is a sole ``<id>.in``; that stays first.  Other
+    regular files follow (so a sole file under another suffix is still
+    read instead of falling through to stdin), hidden files last, and
+    directories -- even ones named ``*.in`` -- are never candidates.
+    """
+    try:
+        names = os.listdir(in_dir)
+    except OSError:
+        return []
+    files = [f for f in names if os.path.isfile(os.path.join(in_dir, f))]
+    files.sort(key=lambda f: (not f.endswith(".in"), f.startswith("."), f))
+    return files
 
 
 def main():
     in_dir = os.environ.get("MAKEFUN_INPUT_DIR") or "/input"
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
-    try:
-        names = [f for f in os.listdir(in_dir) if f.endswith(".in")]
-    except OSError:
-        names = []
+    names = _input_candidates(in_dir)
     if not names:
         sys.stdout.write(solve_batch(sys.stdin.buffer.read()))
         return
-    name = sorted(names)[0]
-    with open(os.path.join(in_dir, name), "rb") as fh:
-        result = solve_batch(fh.read())
+    result = None
+    name = names[0]
+    for candidate in names:
+        try:
+            with open(os.path.join(in_dir, candidate), "rb") as fh:
+                result = solve_batch(fh.read())
+        except (OSError, ValueError, IndexError, TypeError):
+            continue  # decoy/unreadable file; try the next candidate
+        if result:
+            name = candidate
+            break
+        result = None  # empty file: not a batch, keep looking
+    if result is None:
+        # No candidate parsed; re-raise on the likeliest one so the
+        # failure is loud rather than a silently missing output.
+        with open(os.path.join(in_dir, names[0]), "rb") as fh:
+            result = solve_batch(fh.read())
+        name = names[0]
     try:
         os.makedirs(out_dir, exist_ok=True)
     except OSError:
         pass
-    with open(os.path.join(out_dir, name[:-3] + ".out"), "w") as fh:
+    stem = os.path.splitext(name)[0]
+    with open(os.path.join(out_dir, stem + ".out"), "w") as fh:
         fh.write(result)
 
 
