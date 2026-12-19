@@ -4,11 +4,13 @@
 [![rank](https://make.fun/badge/u-bryanphan-futoshiki-blitz-fastest-inequality-grid-e089a989/lasiyemprut-byte/futoshiki-blitz/rank.svg)](https://make.fun/bounty/u-bryanphan-futoshiki-blitz-fastest-inequality-grid-e089a989/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-bryanphan-futoshiki-blitz-fastest-inequality-grid-e089a989)
 [![reward](https://make.fun/badge/u-bryanphan-futoshiki-blitz-fastest-inequality-grid-e089a989/lasiyemprut-byte/futoshiki-blitz/reward.svg)](https://make.fun/bounty/u-bryanphan-futoshiki-blitz-fastest-inequality-grid-e089a989?utm_source=github&utm_medium=readme&utm_campaign=u-bryanphan-futoshiki-blitz-fastest-inequality-grid-e089a989)
 
-Fastest exact Futoshiki solver in pure Python: bitmask domains with
-queue-driven propagation — singleton elimination, inequality bounds
-carried through empty cells, hidden singles from incremental
-row/column value counts, and naked pairs — plus dom/wdeg branching
-(conflict-weighted, largest value first). Reads the sole file in
+Fastest exact Futoshiki solver in pure Python: bitmask domains trimmed
+up front by row/column givens and inequality chain bounds, then
+queue-driven propagation (only singleton/bound-change cells queued) —
+singleton elimination, inequality bounds carried through empty cells,
+hidden singles by seen/twice folds over touched units only, and naked
+pairs on shrink-to-two events — plus smallest-domain branching
+(ties by inequality degree, largest value first). Reads the sole file in
 `MAKEFUN_INPUT_DIR` (fallback `/input`) — the `<id>.in` file preferred,
 other regular files accepted under any suffix, decoy
 directories/empty/unparseable files skipped, a UTF-8 BOM and stray
