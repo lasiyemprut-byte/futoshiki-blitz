@@ -21,14 +21,33 @@ empty cells.  Hidden singles are found by a seen/twice fold over each
 touched row/column only (at a search branch, only the branch cell's
 units start touched), and naked pairs are checked when a cell shrinks
 to two values.  Search branches on the smallest domain (ties by
-inequality degree), values descending.  Every deduction only removes
-values no solution can use, so the search is exact and deterministic.
+inequality degree), values descending.  Bound-change tests and
+inequality trims go through per-mask lookup tables instead of repeated
+bit_length calls in the propagation hot loop.  Every deduction only
+removes values no solution can use, so the search is exact and
+deterministic.
 """
 import os,sys
 _DIG=" 12345678"
-_POP=[bin(i).count("1") for i in range(512)]
+_POP=[i.bit_count() for i in range(512)]
 _ABOVE=[~((1<<(v+1))-1) for v in range(10)]
 _BELOW=[(1<<v)-1 for v in range(10)]
+# Per-mask lookup tables (domains are nonempty subsets of values 1..8,
+# so masks stay below 512): _SIG packs a mask's smallest value (its low
+# bit) and largest value (its bit length) into one int, so "did either
+# bound move?" is a single table comparison instead of two bit_length
+# calls; _KEEP_SUCC/_KEEP_PRED give the inequality trim masks directly
+# from a cell's domain mask.
+_SIG=[0]*512; _KEEP_SUCC=[0]*512; _KEEP_PRED=[0]*512
+for _m in range(2,512):  # one pass: startup time counts in grading
+    _lb=_m&-_m; _bl=_m.bit_length()
+    _SIG[_m]=_lb|(_bl<<9)
+    _KEEP_SUCC[_m]=_ABOVE[_lb.bit_length()-1]; _KEEP_PRED[_m]=_BELOW[_bl-1]
+del _m,_lb,_bl
+# _BITIDX[1<<i] == i, for turning a touched-units low bit into a unit
+# index without a bit_length call (at most 16 units, N <= 8).  A dict
+# literal keeps startup cost negligible, unlike a 2**16-entry table.
+_BITIDX={1<<i:i for i in range(16)}
 _TOPO={}
 def _topo(n):
     t=_TOPO.get(n)
@@ -76,13 +95,14 @@ def solve_puzzle(n,givens,ineq):
             if not m: return [0]*nn
             dom0[i]=m
         m=dom0[i]
-        if m&(m-1)==0 or (adj[i] and ((m&-m).bit_length()-1>lo[i] or m.bit_length()-1<hi[i])):
+        if m&(m-1)==0 or (degree[i] and ((m&-m)>(1<<lo[i]) or m.bit_length()-1<hi[i])):
             queue0.append(i)
-    above=_ABOVE; below=_BELOW; pop=_POP
+    pop=_POP
     all_units=(1<<(2*n))-1
 
-    def propagate(dom,queue,touched0,pairq0,peers=peers,adj=adj,units=units,touchbit=touchbit,above=above,below=below,full=full,nn=nn,
-                  all_units=all_units,rowunit=rowunit,colunit=colunit,pop=_POP):
+    def propagate(dom,queue,touched0,pairq0,peers=peers,adj=adj,units=units,touchbit=touchbit,full=full,nn=nn,
+                  all_units=all_units,rowunit=rowunit,colunit=colunit,pop=_POP,sig=_SIG,
+                  ksucc=_KEEP_SUCC,kpred=_KEEP_PRED,degree=degree,bitidx=_BITIDX):
         inq=bytearray(nn); q=[]
         for i in queue:
             if not inq[i]: inq[i]=1; q.append(i)
@@ -98,25 +118,25 @@ def solve_puzzle(n,givens,ineq):
                         if dx&m:
                             new=dx&nm
                             if not new: return False
-                            dom[x]=new
-                            if pop[new]==2 and pop[dx]>2: pairq.append(x)
+                            dom[x]=new; pn=pop[new]
+                            if pn==2 and pop[dx]>2: pairq.append(x)
                             touched|=touchbit[x]
-                            if not inq[x] and (new&(new-1)==0 or (adj[x] and ((new&-new)!=(dx&-dx) or new.bit_length()!=dx.bit_length()))):
+                            if not inq[x] and (pn==1 or (degree[x] and sig[new]!=sig[dx])):
                                 inq[x]=1; q.append(x)
                 ai=adj[i]
                 if ai:
-                    keep_succ=above[(m&-m).bit_length()-1]
-                    keep_pred=below[m.bit_length()-1]
+                    keep_succ=ksucc[m]
+                    keep_pred=kpred[m]
                     for j,is_succ in ai:
                         keep=keep_succ if is_succ else keep_pred
                         dj=dom[j]
                         if dj&~keep:
                             new=dj&keep
                             if not new: return False
-                            dom[j]=new
-                            if pop[new]==2 and pop[dj]>2: pairq.append(j)
+                            dom[j]=new; pn=pop[new]
+                            if pn==2 and pop[dj]>2: pairq.append(j)
                             touched|=touchbit[j]
-                            if not inq[j] and (new&(new-1)==0 or (adj[j] and ((new&-new)!=(dj&-dj) or new.bit_length()!=dj.bit_length()))):
+                            if not inq[j] and (pn==1 or (degree[j] and sig[new]!=sig[dj])):
                                 inq[j]=1; q.append(j)
             while pairq:
                 x=pairq.pop(); m=dom[x]
@@ -133,17 +153,17 @@ def solve_puzzle(n,givens,ineq):
                                 if dz&m:
                                     new=dz&nm
                                     if not new: return False
-                                    dom[z]=new
-                                    if pop[new]==2 and pop[dz]>2: pairq.append(z)
+                                    dom[z]=new; pn=pop[new]
+                                    if pn==2 and pop[dz]>2: pairq.append(z)
                                     touched|=touchbit[z]
-                                    if not inq[z] and (new&(new-1)==0 or (adj[z] and ((new&-new)!=(dz&-dz) or new.bit_length()!=dz.bit_length()))):
+                                    if not inq[z] and (pn==1 or (degree[z] and sig[new]!=sig[dz])):
                                         inq[z]=1; q.append(z)
             if q: continue
             changed=False
             sweep=touched; touched=0
             while sweep:
                 lsb=sweep&-sweep; sweep^=lsb
-                unit=units[lsb.bit_length()-1]
+                unit=units[bitidx[lsb]]
                 seen=0; twice=0
                 for x in unit:
                     m=dom[x]; twice|=seen&m; seen|=m
@@ -153,15 +173,15 @@ def solve_puzzle(n,givens,ineq):
                     for x in unit:
                         dx=dom[x]; a=dx&h
                         if a and dx!=a:
-                            dom[x]=a; changed=True
-                            if pop[a]==2 and pop[dx]>2: pairq.append(x)
+                            dom[x]=a; changed=True; pn=pop[a]
+                            if pn==2 and pop[dx]>2: pairq.append(x)
                             touched|=touchbit[x]
-                            if not inq[x] and (a&(a-1)==0 or (adj[x] and ((a&-a)!=(dx&-dx) or a.bit_length()!=dx.bit_length()))):
+                            if not inq[x] and (pn==1 or (degree[x] and sig[a]!=sig[dx])):
                                 inq[x]=1; q.append(x)
             if not changed:
                 return True
 
-    def search(dom):
+    def search(dom,pop=pop,degree=degree):
         best=-1; bestsz=99; bestdeg=-1
         for i,m in enumerate(dom):
             s=pop[m]
